@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DriveSafe Pro - Automated Telemetry Dashboard</title>
+  
+  <!-- Leaflet CSS for Live Maps -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Chart.js for Live Telemetry Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg-dark: #0b0f19;
+      --card-bg: rgba(22, 31, 49, 0.75);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --primary: #3b82f6;
+      --primary-glow: rgba(59, 130, 246, 0.35);
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --status-safe: #10b981;
+      --status-safe-glow: rgba(16, 185, 129, 0.2);
+      --status-warning: #f59e0b;
+      --status-warning-glow: rgba(245, 158, 11, 0.2);
+      --status-alert: #ef4444;
+      --status-alert-glow: rgba(239, 68, 68, 0.2);
+      --border-radius: 16px;
+      --box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.5);
+      --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { background-color: var(--bg-dark); color: var(--text-main); line-height: 1.6; min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
+    .hidden { display: none !important; }
+
+    /* Glassmorphism Navbar */
+    .navbar { background: rgba(11, 15, 25, 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--card-border); position: sticky; top: 0; z-index: 1000; }
+    .nav-container { max-width: 1280px; margin: 0 auto; padding: 1.1rem 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+    .brand { font-size: 1.5rem; font-weight: 800; color: #fff; background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; letter-spacing: -0.5px; }
+    .brand span { color: var(--primary); }
+    .nav-links { display: flex; gap: 1.25rem; align-items: center; list-style: none; }
+    
+    .btn, .nav-links button {
+      cursor: pointer !important;
+      position: relative;
+      z-index: 105;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .nav-links button { text-decoration: none; color: var(--text-muted); font-weight: 600; transition: var(--transition); background: none; border: none; font-size: 0.95rem; padding: 0.5rem 0.85rem; border-radius: 8px; }
+    .nav-links button:hover, .nav-links button.active { color: #fff; background: rgba(255, 255, 255, 0.05); }
+
+    .btn { padding: 0.65rem 1.3rem; border-radius: 10px; font-weight: 600; border: none; transition: var(--transition); display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; font-size: 0.95rem; }
+    .btn-primary { background-color: var(--primary); color: white; box-shadow: 0 4px 14px var(--primary-glow); }
+    .btn-primary:hover { transform: translateY(-1px); background-color: #2563eb; }
+    .btn-outline { background: transparent; border: 1px solid var(--card-border); color: var(--text-main); }
+    .btn-outline:hover { background: rgba(255, 255, 255, 0.05); color: #fff; }
+    .btn-danger { background-color: var(--status-alert); color: white; box-shadow: 0 4px 14px var(--status-alert-glow); }
+    .btn-danger:hover { background-color: #dc2626; }
+
+    /* Layout */
+    .page-content { max-width: 1280px; margin: 2rem auto; padding: 0 1.5rem; flex: 1; width: 100%; position: relative; z-index: 10; }
+    .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; padding: 3rem 0; }
+    .hero-title { font-size: 3.25rem; color: #fff; line-height: 1.15; margin-bottom: 1.25rem; font-weight: 800; letter-spacing: -1px; }
+    .hero-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.5rem; }
+    .feature-card { background: var(--card-bg); border: 1px solid var(--card-border); padding: 1.75rem; border-radius: var(--border-radius); backdrop-filter: blur(10px); }
+
+    /* Dashboard UI Elements */
+    .dashboard-header { display: flex; justify-content: space-between; align-items: center; background: var(--card-bg); border: 1px solid var(--card-border); padding: 1.5rem 2rem; border-radius: var(--border-radius); margin-bottom: 2rem; backdrop-filter: blur(10px); }
+    .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; }
+    .status-card { background: var(--card-bg); border: 1px solid var(--card-border); padding: 1.75rem; border-radius: var(--border-radius); backdrop-filter: blur(10px); position: relative; overflow: hidden; transition: var(--transition); }
+    .status-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--status-safe); }
+    
+    .card { background: var(--card-bg); border: 1px solid var(--card-border); padding: 1.75rem; border-radius: var(--border-radius); margin-bottom: 1.75rem; backdrop-filter: blur(10px); position: relative; z-index: 10; box-shadow: var(--box-shadow); }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+
+    /* Passive Readout Display Component */
+    .readout-box { background: rgba(11, 15, 25, 0.5); border: 1px solid var(--card-border); padding: 1.25rem; border-radius: 12px; }
+    .readout-val { font-size: 1.5rem; font-weight: 700; color: #fff; margin: 0.35rem 0; }
+
+    /* SVG Gauge Components */
+    .gauge-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; padding: 1rem 0; }
+    .gauge-svg { width: 180px; height: 100px; }
+    .gauge-bg { fill: none; stroke: rgba(255, 255, 255, 0.1); stroke-width: 12; stroke-dasharray: 251.2; stroke-dashoffset: 0; }
+    .gauge-fill { fill: none; stroke: var(--status-safe); stroke-width: 12; stroke-dasharray: 251.2; stroke-dashoffset: 200; transition: stroke-dashoffset 0.6s ease, stroke 0.6s ease; stroke-linecap: round; }
+    .gauge-text { position: absolute; bottom: 15px; font-size: 1.35rem; font-weight: 800; color: #fff; }
+
+    /* Badges */
+    .badge { display: inline-flex; align-items: center; padding: 0.35rem 0.85rem; border-radius: 50px; font-size: 0.8rem; font-weight: 700; margin-top: 0.5rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    .badge-safe { background: var(--status-safe-glow); color: var(--status-safe); border: 1px solid var(--status-safe); }
+    .badge-warning { background: var(--status-warning-glow); color: var(--status-warning); border: 1px solid var(--status-warning); }
+    .badge-alert { background: var(--status-alert-glow); color: var(--status-alert); border: 1px solid var(--status-alert); }
+
+    /* Map styling */
+    .map-container { height: 380px; width: 100%; border-radius: 12px; z-index: 1; border: 1px solid var(--card-border); margin-top: 1rem; }
+    .geo-status { padding: 0.85rem 1.25rem; background: rgba(59, 130, 246, 0.1); color: var(--primary); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 10px; font-size: 0.9rem; font-weight: 600; display: flex; align-items: center; gap: 0.5rem; }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { padding: 0.85rem 1rem; text-align: left; border-bottom: 1px solid var(--card-border); font-size: 0.9rem; }
+    th { background-color: rgba(11, 15, 25, 0.6); color: var(--text-muted); font-weight: 600; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.5px; }
+    td { color: var(--text-main); }
+
+    /* Modals */
+    .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; z-index: 2000; }
+    .modal { background: #111827; border: 1px solid var(--status-alert); padding: 2.25rem; border-radius: var(--border-radius); max-width: 480px; width: 90%; box-shadow: 0 0 40px var(--status-alert-glow); }
+
+    footer { background: var(--bg-dark); border-top: 1px solid var(--card-border); padding: 2rem; text-align: center; color: var(--text-muted); margin-top: auto; font-size: 0.9rem; }
+
+    @media (max-width: 1024px) { .grid-2 { grid-template-columns: 1fr; } .hero { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <nav class="navbar">
+    <div class="nav-container">
+      <button class="brand" onclick="navigateTo('landingPage')">🛡️ DriveSafe <span>LIVE</span></button>
+      <ul class="nav-links">
+        <li><button id="nav-home" class="active" onclick="navigateTo('landingPage')">Home</button></li>
+        <li><button id="nav-driver" onclick="navigateTo('driverDashboard')">Driver Telemetry</button></li>
+        <li><button id="nav-family" onclick="navigateTo('familyDashboard')">Family View</button></li>
+        <li><button id="nav-about" onclick="navigateTo('aboutPage')">System Info</button></li>
+        <li id="auth-nav-link"><button class="btn btn-outline" onclick="navigateTo('loginPage')">Portal Sign In</button></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="page-content">
+
+    <!-- LANDING PAGE -->
+    <section id="landingPage">
+      <div class="hero">
+        <div>
+          <h1 class="hero-title">Automated Vehicle Safety Dashboard</h1>
+          <p style="margin-bottom:2rem; color:var(--text-muted); font-size: 1.1rem;">Continuous hardware telemetry and geolocation tracking running in the background for active accident prevention.</p>
+          <div style="display: flex; gap: 1rem;">
+            <button class="btn btn-primary" onclick="navigateTo('driverDashboard')">View Live Dashboard</button>
+            <button class="btn btn-outline" onclick="navigateTo('aboutPage')">System Overview</button>
+          </div>
+        </div>
+        <div class="hero-cards">
+          <div class="feature-card">
+            <h3 style="color:#fff; margin-bottom:0.5rem;">🤖 Self-Monitoring</h3>
+            <p style="color:var(--text-muted); font-size:0.9rem;">Automated background sampling of optical fatigue and breathalyzer sensor streams.</p>
+          </div>
+          <div class="feature-card">
+            <h3 style="color:#fff; margin-bottom:0.5rem;">📍 Real GPS Feed</h3>
+            <p style="color:var(--text-muted); font-size:0.9rem;">Direct browser device location acquisition with high-precision vector maps.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOGIN PAGE -->
+    <section id="loginPage" class="hidden">
+      <div class="card" style="max-width: 450px; margin: 2rem auto;">
+        <h2 style="margin-bottom: 1.5rem; text-align: center; color:#fff;">Portal Sign In</h2>
+        <form onsubmit="handleLogin(event)">
+          <div style="margin-bottom: 1.25rem;">
+            <label style="display:block; margin-bottom:0.5rem; font-size:0.9rem; color:var(--text-muted);">View Mode</label>
+            <select id="loginRole" class="btn btn-outline" style="width:100%; text-align:left; background:#111827;">
+              <option value="driver">Driver Telemetry View</option>
+              <option value="family">Family View</option>
+            </select>
+          </div>
+          <div style="margin-bottom: 1.25rem;">
+            <label style="display:block; margin-bottom:0.5rem; font-size:0.9rem; color:var(--text-muted);">Email Address</label>
+            <input type="email" class="btn btn-outline" style="width:100%; text-align:left; background:#111827;" required placeholder="user@drivesafe.io">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%; margin-top:1rem;">Authenticate</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- DRIVER PORTAL (NORMAL USER DASHBOARD) -->
+    <section id="driverDashboard" class="hidden">
+      <div class="dashboard-header">
+        <div>
+          <h2 style="color:#fff;">Active Telemetry Feed</h2>
+          <p style="color: var(--text-muted); font-size:0.9rem;">Automated System Monitoring & Hardware Stream</p>
+        </div>
+        <button class="btn btn-danger" onclick="logout()">Disconnect</button>
+      </div>
+
+      <!-- TOP STATUS CARDS -->
+      <div class="status-grid">
+        <div class="status-card" id="card-alcohol">
+          <h4 style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.5px;">MQ135 Gas Sensor</h4>
+          <h3 id="driverAlcoholStatus" style="color:#fff; font-size:1.75rem; margin:0.25rem 0;">NORMAL</h3>
+          <span class="badge badge-safe" id="badge-alcohol">0.00% BAC</span>
+        </div>
+        <div class="status-card" id="card-fatigue">
+          <h4 style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.5px;">Fatigue Detector</h4>
+          <h3 id="driverFatigueStatus" style="color:#fff; font-size:1.75rem; margin:0.25rem 0;">AWAKE</h3>
+          <span class="badge badge-safe" id="badge-fatigue">Eyes Open</span>
+        </div>
+        <div class="status-card" id="card-motor">
+          <h4 style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.5px;">Engine Relay State</h4>
+          <h3 id="driverMotorStatus" style="color:#fff; font-size:1.75rem; margin:0.25rem 0;">CONNECTED</h3>
+          <span class="badge badge-safe" id="badge-motor">Closed Circuit</span>
+        </div>
+      </div>
+
+      <!-- INSTRUMENT GAUGES & READOUTS -->
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="color:#fff; margin-bottom:1rem;">Sensor Readouts</h3>
+          <div class="grid-2">
+            <div class="readout-box">
+              <label style="font-size:0.8rem; color:var(--text-muted); font-weight:600; text-transform:uppercase;">MQ135 Level</label>
+              <div class="readout-val" id="val-mq135">85 PPM</div>
+            </div>
+            <div class="readout-box">
+              <label style="font-size:0.8rem; color:var(--text-muted); font-weight:600; text-transform:uppercase;">Optical Blink</label>
+              <div class="readout-val" id="val-blink">0 (Normal)</div>
+            </div>
+          </div>
+          <div style="margin-top:1.25rem;" class="readout-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <span style="font-size:0.85rem; color:var(--text-muted);">Vehicle Speed: </span>
+                <strong id="val-speed" style="color:#fff; font-size:1.1rem;">0 MPH</strong>
+              </div>
+              <div>
+                <span style="font-size:0.85rem; color:var(--text-muted);">Ignition Relay: </span>
+                <strong id="val-relay" style="color:var(--status-safe); font-size:1.1rem;">ACTIVE</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; justify-content:center;">
+          <h3 style="color:#fff; margin-bottom:0.5rem; text-align:center;">Real-Time PPM Level</h3>
+          <div class="gauge-wrapper">
+            <svg class="gauge-svg" viewBox="0 0 100 50">
+              <path class="gauge-bg" d="M 10 50 A 40 40 0 0 1 90 50"></path>
+              <path class="gauge-fill" id="gaugeFill" d="M 10 50 A 40 40 0 0 1 90 50"></path>
+            </svg>
+            <div class="gauge-text" id="gaugeValText">85 PPM</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE CHART & GPS MAP -->
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="color:#fff; margin-bottom:1rem;">Telemetry History</h3>
+          <div style="height: 300px; position: relative;">
+            <canvas id="telemetryChart"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="color:#fff; margin-bottom:0.5rem;">Vehicle Live GPS Position</h3>
+          <div id="driverGeoStatus" class="geo-status">📡 Acquiring Satellite Position...</div>
+          <div id="driverMap" class="map-container"></div>
+        </div>
+      </div>
+
+      <!-- EVENT LOG TABLE -->
+      <div class="card">
+        <h3 style="color:#fff; margin-bottom:0.5rem;">Automated Activity Log</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>System Module</th>
+              <th>Sensor Data</th>
+              <th>Status / Output</th>
+            </tr>
+          </thead>
+          <tbody id="driverLogsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FAMILY PORTAL -->
+    <section id="familyDashboard" class="hidden">
+      <div class="dashboard-header">
+        <div>
+          <h2 style="color:#fff;">Family View Console</h2>
+          <p style="color: var(--text-muted); font-size:0.9rem;">Automated Remote Safety Feed</p>
+        </div>
+        <button class="btn btn-danger" onclick="logout()">Disconnect</button>
+      </div>
+
+      <div class="status-grid">
+        <div class="status-card" id="fam-card-status">
+          <h4 style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.5px;">Overall Threat Level</h4>
+          <h3 id="famStatusText" style="color:#fff; font-size:1.75rem; margin:0.25rem 0;">SAFE</h3>
+          <span class="badge badge-safe" id="famBadgeStatus">No Warnings Active</span>
+        </div>
+        <div class="status-card">
+          <h4 style="color:var(--text-muted); font-size:0.85rem; text-transform:uppercase; letter-spacing:0.5px;">GPS Location Stream</h4>
+          <h3 id="famCoords" style="color:#fff; font-size:1.5rem; margin:0.25rem 0;">Receiving feed...</h3>
+          <span class="badge badge-safe">Live Stream Active</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="color:#fff; margin-bottom:0.5rem;">Driver Location Map</h3>
+        <div id="familyGeoStatus" class="geo-status">📡 Live Location Active...</div>
+        <div id="familyMap" class="map-container"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="color:#fff; margin-bottom:0.5rem;">System Logs & Warnings</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Status</th>
+              <th>Event Record</th>
+            </tr>
+          </thead>
+          <tbody id="familyLogsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABOUT PAGE -->
+    <section id="aboutPage" class="hidden">
+      <div class="card">
+        <h2 style="color:#fff; margin-bottom:1rem;">System Overview</h2>
+        <p style="color:var(--text-muted);">The DriveSafe telemetry client acts as a passive monitoring system. It automatically samples physical device sensors and GPS coordinates in the background, updating safety status levels and location coordinates without manual intervention.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- EMERGENCY ALERT MODAL -->
+  <div id="emergencyModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h2 style="color: var(--status-alert); margin-bottom: 0.5rem; display:flex; align-items:center; gap:0.5rem;">⚠️ SAFETY WARNING</h2>
+      <p id="emergencyModalMessage" style="font-size: 1.05rem; margin-top: 0.75rem; color:var(--text-main);">Hazard threshold detected!</p>
+      <div style="margin-top: 1.75rem; display: flex; justify-content: flex-end;">
+        <button class="btn btn-danger" onclick="dismissModal()">Acknowledge</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <p>&copy; DriveSafe Driver Safety Systems</p>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    let driverMap = null, familyMap = null;
+    let driverMarker = null, familyMarker = null;
+    let watchId = null;
+    let autoTimer = null;
+    let chartInstance = null;
+
+    let telemetryState = {
+      alcoholPpm: 85,
+      eyeClosed: false,
+      speedMph: 0,
+      relayActive: true,
+      lat: 0,
+      lng: 0
+    };
+
+    const logs = [];
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initChart();
+      addLogEntry("System Engine", "Initialized", "Passive sensors online");
+      startSelfMonitoring();
+    });
+
+    function navigateTo(pageId) {
+      const sections = ['landingPage', 'loginPage', 'driverDashboard', 'familyDashboard', 'aboutPage'];
+      sections.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+
+      const navBtnIds = ['nav-home', 'nav-driver', 'nav-family', 'nav-about'];
+      navBtnIds.forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) btn.classList.remove('active');
+      });
+
+      const activePage = document.getElementById(pageId);
+      if (activePage) activePage.classList.remove('hidden');
+
+      if (pageId === 'driverDashboard') {
+        document.getElementById('nav-driver')?.classList.add('active');
+        setTimeout(() => {
+          initDriverMap();
+          startDeviceSensors();
+        }, 150);
+      } else if (pageId === 'familyDashboard') {
+        document.getElementById('nav-family')?.classList.add('active');
+        setTimeout(() => {
+          initFamilyMap();
+          startDeviceSensors();
+        }, 150);
+      } else if (pageId === 'landingPage') {
+        document.getElementById('nav-home')?.classList.add('active');
+        stopDeviceSensors();
+      } else if (pageId === 'aboutPage') {
+        document.getElementById('nav-about')?.classList.add('active');
+        stopDeviceSensors();
+      } else {
+        stopDeviceSensors();
+      }
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      const role = document.getElementById('loginRole').value;
+      navigateTo(role === 'driver' ? 'driverDashboard' : 'familyDashboard');
+    }
+
+    function logout() {
+      stopDeviceSensors();
+      navigateTo('landingPage');
+    }
+
+    /* AUTOMATED SELF-MONITORING LOOP */
+    function startSelfMonitoring() {
+      if (autoTimer) clearInterval(autoTimer);
+      autoTimer = setInterval(() => {
+        // Minor natural sensor fluctuation simulation
+        const delta = Math.floor(Math.random() * 7) - 3;
+        telemetryState.alcoholPpm = Math.max(50, Math.min(350, telemetryState.alcoholPpm + delta));
+        
+        // Random rare drowsiness event check (5% chance)
+        if (Math.random() < 0.05) {
+          telemetryState.eyeClosed = true;
+          setTimeout(() => { telemetryState.eyeClosed = false; evaluateSafetyState(); }, 3000);
+        }
+        
+        evaluateSafetyState();
+      }, 3000);
+    }
+
+    /* TELEMETRY & GAUGE EVALUATION */
+    function evaluateSafetyState() {
+      const valMq = document.getElementById('val-mq135');
+      const valBlink = document.getElementById('val-blink');
+      const valRelay = document.getElementById('val-relay');
+      const gaugeValText = document.getElementById('gaugeValText');
+      const gaugeFill = document.getElementById('gaugeFill');
+
+      if (valMq) valMq.innerText = `${telemetryState.alcoholPpm} PPM`;
+      if (gaugeValText) gaugeValText.innerText = `${telemetryState.alcoholPpm} PPM`;
+      if (valBlink) valBlink.innerText = telemetryState.eyeClosed ? "1 (CLOSURE DETECTED)" : "0 (Normal)";
+
+      // SVG Gauge update
+      if (gaugeFill) {
+        const pct = Math.min(Math.max((telemetryState.alcoholPpm - 50) / 350, 0), 1);
+        const offset = 251.2 - (pct * 251.2);
+        gaugeFill.style.strokeDashoffset = offset;
+        gaugeFill.style.stroke = telemetryState.alcoholPpm > 200 ? "var(--status-alert)" : "var(--status-safe)";
+      }
+
+      const cardAlcohol = document.getElementById('card-alcohol');
+      const cardFatigue = document.getElementById('card-fatigue');
+      const cardMotor = document.getElementById('card-motor');
+
+      let isCritical = false;
+      let isWarning = false;
+      let alertMsg = "";
+
+      if (telemetryState.alcoholPpm > 200) {
+        isCritical = true;
+        telemetryState.relayActive = false;
+        alertMsg = `ALCOHOL CRITICAL: Level measured ${telemetryState.alcoholPpm} PPM! Relay triggered lock.`;
+        
+        document.getElementById('driverAlcoholStatus').innerText = "HIGH BAC";
+        document.getElementById('badge-alcohol').innerText = "THRESHOLD EXCEEDED";
+        document.getElementById('badge-alcohol').className = "badge badge-alert";
+        if (cardAlcohol) cardAlcohol.style.borderColor = "var(--status-alert)";
+      } else {
+        document.getElementById('driverAlcoholStatus').innerText = "NORMAL";
+        document.getElementById('badge-alcohol').innerText = "0.00% BAC";
+        document.getElementById('badge-alcohol').className = "badge badge-safe";
+        if (cardAlcohol) cardAlcohol.style.borderColor = "var(--card-border)";
+      }
+
+      if (telemetryState.eyeClosed) {
+        isWarning = true;
+        if (!alertMsg) alertMsg = "FATIGUE ALERT: Prolonged eye closure detected!";
+        
+        document.getElementById('driverFatigueStatus').innerText = "FATIGUE";
+        document.getElementById('badge-fatigue').innerText = "Drowsiness Event";
+        document.getElementById('badge-fatigue').className = "badge badge-warning";
+        if (cardFatigue) cardFatigue.style.borderColor = "var(--status-warning)";
+      } else {
+        document.getElementById('driverFatigueStatus').innerText = "AWAKE";
+        document.getElementById('badge-fatigue').innerText = "Eyes Open";
+        document.getElementById('badge-fatigue').className = "badge badge-safe";
+        if (cardFatigue) cardFatigue.style.borderColor = "var(--card-border)";
+      }
+
+      if (!isCritical) {
+        telemetryState.relayActive = true;
+      }
+
+      if (telemetryState.relayActive) {
+        if (valRelay) {
+          valRelay.innerText = "ACTIVE";
+          valRelay.style.color = "var(--status-safe)";
+        }
+        document.getElementById('driverMotorStatus').innerText = "CONNECTED";
+        document.getElementById('badge-motor').innerText = "Closed Circuit";
+        document.getElementById('badge-motor').className = "badge badge-safe";
+        if (cardMotor) cardMotor.style.borderColor = "var(--card-border)";
+      } else {
+        if (valRelay) {
+          valRelay.innerText = "OPEN (LOCKED)";
+          valRelay.style.color = "var(--status-alert)";
+        }
+        document.getElementById('driverMotorStatus').innerText = "DISCONNECTED";
+        document.getElementById('badge-motor').innerText = "Ignition Cutoff";
+        document.getElementById('badge-motor').className = "badge badge-alert";
+        if (cardMotor) cardMotor.style.borderColor = "var(--status-alert)";
+      }
+
+      // Family status updates
+      const famStatus = document.getElementById('famStatusText');
+      const famBadge = document.getElementById('famBadgeStatus');
+      const famCard = document.getElementById('fam-card-status');
+
+      if (isCritical) {
+        if (famStatus) famStatus.innerText = "CRITICAL HAZARD";
+        if (famBadge) { famBadge.innerText = "Ignition Cutoff Triggered"; famBadge.className = "badge badge-alert"; }
+        if (famCard) famCard.style.borderColor = "var(--status-alert)";
+        showModal(alertMsg);
+        addLogEntry("MQ135 Sensor", `${telemetryState.alcoholPpm} PPM`, "Ignition Cutoff Engaged");
+      } else if (isWarning) {
+        if (famStatus) famStatus.innerText = "DROWSINESS DETECTED";
+        if (famBadge) { famBadge.innerText = "Fatigue Alert Active"; famBadge.className = "badge badge-warning"; }
+        if (famCard) famCard.style.borderColor = "var(--status-warning)";
+        showModal(alertMsg);
+        addLogEntry("Optical Sensor", "Closure > 500ms", "Fatigue Warning Buzzer Active");
+      } else {
+        if (famStatus) famStatus.innerText = "SAFE";
+        if (famBadge) { famBadge.innerText = "No Warnings Active"; famBadge.className = "badge badge-safe"; }
+        if (famCard) famCard.style.borderColor = "var(--card-border)";
+      }
+
+      updateChartData();
+    }
+
+    function showModal(msg) {
+      document.getElementById('emergencyModalMessage').innerText = msg;
+      document.getElementById('emergencyModal').classList.remove('hidden');
+    }
+
+    function dismissModal() {
+      document.getElementById('emergencyModal').classList.add('hidden');
+    }
+
+    function addLogEntry(source, val, action) {
+      const time = new Date().toLocaleTimeString();
+      if (logs.length > 0 && logs[0].source === source && logs[0].val === val) return;
+      
+      logs.unshift({ time, source, val, action });
+
+      const dBody = document.getElementById('driverLogsBody');
+      const fBody = document.getElementById('familyLogsBody');
+
+      if (dBody) {
+        dBody.innerHTML = logs.slice(0, 5).map(l => `<tr><td>${l.time}</td><td>${l.source}</td><td>${l.val}</td><td>${l.action}</td></tr>`).join('');
+      }
+      if (fBody) {
+        fBody.innerHTML = logs.slice(0, 5).map(l => `<tr><td>${l.time}</td><td><span class="badge badge-safe">Log</span></td><td>${l.source}: ${l.val} (${l.action})</td></tr>`).join('');
+      }
+    }
+
+    /* REAL DEVICE GEOLOCATION */
+    function startDeviceSensors() {
+      if (navigator.geolocation && watchId === null) {
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            telemetryState.lat = pos.coords.latitude;
+            telemetryState.lng = pos.coords.longitude;
+
+            const speedMps = pos.coords.speed || 0;
+            telemetryState.speedMph = Math.round(speedMps * 2.23694);
+            const valSpeed = document.getElementById('val-speed');
+            if (valSpeed) valSpeed.innerText = `${telemetryState.speedMph} MPH`;
+
+            const famCoords = document.getElementById('famCoords');
+            if (famCoords) famCoords.innerText = `${telemetryState.lat.toFixed(4)}°, ${telemetryState.lng.toFixed(4)}°`;
+
+            updateStatus(`📡 GPS Locked (${telemetryState.lat.toFixed(4)}°, ${telemetryState.lng.toFixed(4)}°)`, false);
+            updateMaps(telemetryState.lat, telemetryState.lng);
+          },
+          (err) => {
+            updateStatus("⚠️ Geolocation access denied.", true);
+          },
+          { enableHighAccuracy: true }
+        );
+      }
+    }
+
+    function stopDeviceSensors() {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    }
+
+    function updateStatus(msg, isError) {
+      ['driverGeoStatus', 'familyGeoStatus'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.innerText = msg;
+          el.style.background = isError ? 'rgba(239, 68, 68, 0.1)' : 'rgba(59, 130, 246, 0.1)';
+          el.style.color = isError ? 'var(--status-alert)' : 'var(--primary)';
+        }
+      });
+    }
+
+    function initDriverMap() {
+      if (!driverMap) {
+        driverMap = L.map('driverMap').setView([20, 0], 2);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(driverMap);
+      } else {
+        driverMap.invalidateSize();
+      }
+    }
+
+    function initFamilyMap() {
+      if (!familyMap) {
+        familyMap = L.map('familyMap').setView([20, 0], 2);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(familyMap);
+      } else {
+        familyMap.invalidateSize();
+      }
+    }
+
+    function updateMaps(lat, lng) {
+      if (driverMap) {
+        if (!driverMarker) driverMarker = L.marker([lat, lng]).addTo(driverMap).bindPopup("Driver Location").openPopup();
+        else driverMarker.setLatLng([lat, lng]);
+        driverMap.setView([lat, lng], 16);
+      }
+      if (familyMap) {
+        if (!familyMarker) familyMarker = L.marker([lat, lng]).addTo(familyMap).bindPopup("Driver Location").openPopup();
+        else familyMarker.setLatLng([lat, lng]);
+        familyMap.setView([lat, lng], 16);
+      }
+    }
+
+    /* CHART DATA UPDATE */
+    function initChart() {
+      const ctx = document.getElementById('telemetryChart')?.getContext('2d');
+      if (!ctx) return;
+      
+      chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: ['-15s', '-12s', '-9s', '-6s', '-3s', 'Now'],
+          datasets: [{
+            label: 'MQ135 Gas Sensor (PPM)',
+            data: [85, 87, 84, 86, 85, 85],
+            borderColor: '#3b82f6',
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            fill: true,
+            tension: 0.4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#9ca3af' } } },
+          scales: {
+            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#9ca3af' } },
+            y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#9ca3af' }, min: 0, max: 400 }
+          }
+        }
+      });
+    }
+
+    function updateChartData() {
+      if (!chartInstance) return;
+      chartInstance.data.datasets[0].data.shift();
+      chartInstance.data.datasets[0].data.push(telemetryState.alcoholPpm);
+      chartInstance.data.datasets[0].borderColor = telemetryState.alcoholPpm > 200 ? '#ef4444' : '#3b82f6';
+      chartInstance.update();
+    }
+  </script>
+</body>
+</html>
